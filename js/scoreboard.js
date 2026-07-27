@@ -71,6 +71,7 @@ export async function renderScoreboard(container) {
         <span>"Show answer" earns no token or marks.</span>
         <span>The Word Search/Spelling/True-False/Grouping columns show marks earned in that mode specifically.</span>
         <span>Time Spent is approximate - it's the wall-clock time between starting and finishing each puzzle/set/round.</span>
+        <span class="rebalance-note">Note: marks were recently rebalanced (Spelling now counts double; Grouping counts the base value) - past totals were updated to match.</span>
       </div>
     `;
 

@@ -308,6 +308,7 @@ table.scoreboard th { color: var(--muted); font-weight: 600; font-size: 0.95rem;
 
 .legend { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 12px; font-size: 0.95rem; color: var(--muted); }
 .legend .token { color: var(--ink); }
+.legend .rebalance-note { color: var(--accent); font-style: italic; }
 
 /* ---------- "Seen it all" screen ---------- */
 .exhausted {
