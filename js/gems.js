@@ -9,19 +9,26 @@ export const TIER_TOKENS = {
   difficult: { name: 'Gold', icon: '🥇', marks: 6 },
 };
 
-// Word search ("crossword") requires finding a hidden word amid filler
-// letters - a harder recall task than picking letters already isolated in
-// a spelling/unscramble tray - so it's worth double a spelling find of the
-// same tier, not just an equal flat mark. True/False is a binary guess, so
-// it's worth the same as Spelling, not more. Grouping requires correctly
-// recalling which category a term belongs to among several options -
-// genuine conceptual knowledge, not just letter-finding - so it's worth
-// the same as Word Search.
+// Weighted by how strong a signal of genuine recall each mode actually is,
+// not just how "fun" or "stimulating" it feels:
+//   - Word Search and Spelling both demand producing/finding the exact
+//     term unaided (typing it from scratch, or locating it hidden among
+//     filler letters) - there's no shortcut that works without really
+//     knowing the word, so both are worth double a tier's base marks.
+//   - True/False is a binary judgment call - a blind guess already clears
+//     50%, so it's worth the base value, not double.
+//   - Grouping also awards only the base value: with just 2-3 categories
+//     and *no penalty for a wrong guess* (a miss just shakes the bucket
+//     and lets you retry), a persistent player eventually places every
+//     card correctly by elimination alone, with zero real recall - it
+//     used to be worth double, which rewarded that shortcut as much as
+//     genuinely finding a word, inflating totals without reflecting
+//     understanding.
 export const MODE_MULTIPLIERS = {
   wordsearch: 2,
-  spelling: 1,
+  spelling: 2,
   truefalse: 1,
-  grouping: 2,
+  grouping: 1,
 };
 
 export function marksForFind(difficulty, mode) {
