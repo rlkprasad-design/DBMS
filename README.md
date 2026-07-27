@@ -32,6 +32,14 @@ apps' tables in the same project.
    scoreboard breakdown below) without touching existing data.
 3. `js/config.js` already has this project's `SUPABASE_URL` and anon
    (publishable) key filled in.
+4. If you're updating an already-live project after a mode-multiplier
+   change (see "Mode multiplier" below), also run
+   `supabase/rebalance-marks-2026-07.sql` once - it rescales every
+   player's existing per-mode marks to match the new weighting instead of
+   leaving them frozen at old values until their next find. Safe to re-run
+   (a marker column guards against double-applying it), verified against
+   a real Postgres instance with fixture data covering players who have
+   "untracked" marks predating per-mode tracking itself.
 
 If `js/config.js` is ever left blank, the game runs fully offline: puzzles,
 spelling sets, and local progress all work, but scores stay on that device
@@ -91,12 +99,19 @@ Same as BA Quest, for consistency across the two apps:
   worth 1 / 3 / 6 base marks - mapped to grouped Bloom's Taxonomy levels
   (easy = Remember+Understand, medium = Apply+Analyze, difficult =
   Evaluate+Create).
-- **Mode multiplier**: Word Search ("crossword") and Card Grouping award
-  double a tier's base marks per find; Spelling and True/False award the
-  base value as-is. Finding a word hidden among filler letters, or
-  correctly recalling which category a term belongs to, is a harder recall
-  task than assembling a word from an already-isolated letter tray or
-  making a binary true/false call - see `MODE_MULTIPLIERS` in `js/gems.js`.
+- **Mode multiplier** (revised after real classroom use): Word Search
+  ("crossword") and Spelling award double a tier's base marks per find;
+  True/False and Grouping award the base value as-is. Both Word Search and
+  Spelling demand producing/finding the exact term unaided, with no
+  shortcut that works without really knowing it. True/False is a binary
+  judgment call that already clears 50% on a blind guess. Grouping was
+  originally worth double too, on the reasoning that sorting a term into
+  the right category reflects real conceptual knowledge - but with only
+  2-3 categories and *no penalty for a wrong guess* (a miss just shakes
+  the bucket and lets you retry), a persistent player eventually places
+  every card correctly by elimination alone, inflating totals without
+  reflecting actual understanding. See `MODE_MULTIPLIERS` in
+  `js/gems.js`.
 - **`scenario` field**: present in the schema from day one.
 
 ## Puzzle engine notes
