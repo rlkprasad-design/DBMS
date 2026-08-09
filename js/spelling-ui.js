@@ -1,6 +1,6 @@
 import { drawSpellingSet, incrementPuzzlesCompleted } from './puzzle-engine.js';
 import { TIER_TOKENS, celebrateFind, marksForFind } from './gems.js';
-import { recordFind, recordTimeSpent, flagTerm } from './supabase-client.js';
+import { recordRound, TIER_KEY, flagTerm } from './supabase-client.js';
 
 function shuffledLetters(word) {
   const letters = word.split('');
@@ -33,6 +33,7 @@ export function renderSpelling(container, { questionsData, playerName, onExhaust
   const cardsEl = container.querySelector('#spelling-cards');
   const solved = new Map();
   const startedAt = Date.now();
+  const tally = { bronze: 0, silver: 0, gold: 0, marks: 0 };
 
   words.forEach((entry, index) => {
     const token = TIER_TOKENS[entry.difficulty];
@@ -101,8 +102,9 @@ export function renderSpelling(container, { questionsData, playerName, onExhaust
         card.querySelectorAll('button').forEach((b) => (b.disabled = true));
         const marks = marksForFind(entry.difficulty, 'spelling');
         onMarksEarned(marks); // immediate, local, independent of Supabase
+        tally[TIER_KEY[entry.difficulty]] += 1;
+        tally.marks += marks;
         checkCompletion(); // don't gate user-facing completion on a network round-trip
-        recordFind(playerName, entry.difficulty, marks, 'spelling');
       } else {
         feedback.textContent = 'Not quite - try again.';
       }
@@ -142,7 +144,7 @@ export function renderSpelling(container, { questionsData, playerName, onExhaust
       (sum, entry, i) => sum + (solved.get(i) === 'self' ? marksForFind(entry.difficulty, 'spelling') : 0),
       0
     );
-    recordTimeSpent(playerName, Math.round((Date.now() - startedAt) / 1000));
+    recordRound(playerName, 'spelling', tally, Math.round((Date.now() - startedAt) / 1000));
     const banner = container.querySelector('#completion-banner');
     banner.innerHTML = `
       <strong>Set complete! +${marksEarned} marks.</strong>

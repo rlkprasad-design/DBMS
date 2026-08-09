@@ -1,6 +1,6 @@
 import { drawGroupingRound, incrementPuzzlesCompleted } from './puzzle-engine.js';
 import { celebrateFind, marksForFind } from './gems.js';
-import { recordFind, recordTimeSpent } from './supabase-client.js';
+import { recordRound, TIER_KEY } from './supabase-client.js';
 
 export function renderGrouping(container, { questionsData, playerName, onExhausted, onMarksEarned }) {
   const categories = drawGroupingRound(playerName, questionsData, { categoryCount: 3, cardsPerCategory: 3 });
@@ -54,6 +54,7 @@ export function renderGrouping(container, { questionsData, playerName, onExhaust
   const placed = new Map(); // word -> true once correctly placed
   let selectedWord = null;
   const startedAt = Date.now();
+  const tally = { bronze: 0, silver: 0, gold: 0, marks: 0 };
 
   function setSelected(word) {
     selectedWord = word;
@@ -88,9 +89,10 @@ export function renderGrouping(container, { questionsData, playerName, onExhaust
       celebrateFind(bucketsEl, slotEl, meta.difficulty);
       const marks = marksForFind(meta.difficulty, 'grouping');
       onMarksEarned(marks); // immediate, local, independent of Supabase
+      tally[TIER_KEY[meta.difficulty]] += 1;
+      tally.marks += marks;
       selectedWord = null;
       checkCompletion(); // don't gate user-facing completion on a network round-trip
-      recordFind(playerName, meta.difficulty, marks, 'grouping');
     } else {
       bucketEl.classList.add('bucket-wrong');
       window.setTimeout(() => bucketEl.classList.remove('bucket-wrong'), 400);
@@ -101,7 +103,7 @@ export function renderGrouping(container, { questionsData, playerName, onExhaust
     if (placed.size < cardMeta.size) return;
     incrementPuzzlesCompleted(playerName);
     const marksEarned = [...cardMeta.values()].reduce((sum, meta) => sum + marksForFind(meta.difficulty, 'grouping'), 0);
-    recordTimeSpent(playerName, Math.round((Date.now() - startedAt) / 1000));
+    recordRound(playerName, 'grouping', tally, Math.round((Date.now() - startedAt) / 1000));
     const banner = container.querySelector('#completion-banner');
     banner.innerHTML = `
       <strong>Round complete! +${marksEarned} marks.</strong>

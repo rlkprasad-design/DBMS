@@ -19,7 +19,7 @@ python3 -m http.server 8000
 
 This app shares a Supabase project with other apps (BA Quest, and the
 original VOM game). All of its tables are prefixed `dbms_`
-(`dbms_scores`, `dbms_flagged_terms`) so nothing collides with the other
+(`dbms_progress`, `dbms_flagged_terms`) so nothing collides with the other
 apps' tables in the same project.
 
 1. Open your Supabase project's SQL Editor.
@@ -28,8 +28,7 @@ apps' tables in the same project.
    re-run any time content or the schema changes - `create table if not
    exists` and `alter table ... add column if not exists` are both
    idempotent, so re-running it against an already-live project only adds
-   what's missing (e.g. the four per-mode marks columns added for the
-   scoreboard breakdown below) without touching existing data.
+   what's missing without touching existing data.
 3. `js/config.js` already has this project's `SUPABASE_URL` and anon
    (publishable) key filled in.
 4. If you're updating an already-live project after a mode-multiplier
@@ -40,6 +39,12 @@ apps' tables in the same project.
    (a marker column guards against double-applying it), verified against
    a real Postgres instance with fixture data covering players who have
    "untracked" marks predating per-mode tracking itself.
+5. If you're updating an already-live project from the old `dbms_scores`
+   running-total table to this append-only log, also run
+   `supabase/append-only-progress-2026-08.sql` once - it seeds one
+   baseline row per existing player from their current `dbms_scores`
+   totals, so the switch doesn't reset anyone's rank or marks. Safe to
+   re-run (a player who already has a baseline row is skipped).
 
 If `js/config.js` is ever left blank, the game runs fully offline: puzzles,
 spelling sets, and local progress all work, but scores stay on that device
@@ -128,28 +133,39 @@ noted above. `resolveScenario`/`scenarios[]` (originally added for BA
 Quest's measurement scales) is now used here too, for the core DBMS
 operations and ACID properties - see "Content" above.
 
-- **Per-mode scoreboard breakdown**: `dbms_scores` carries a `..._marks`
-  column per game mode (`wordsearch_marks`, `spelling_marks`,
-  `truefalse_marks`, `grouping_marks`) alongside the existing
-  `total_marks`. `recordFind(playerName, difficulty, marksDelta, mode)`
-  takes the mode as its 4th argument and increments both the tier count
-  (bronze/silver/gold) and the matching mode column in the same upsert -
-  see `MODE_COLUMN` in `js/supabase-client.js`. The scoreboard table shows
-  one column per mode so a teacher can see, per student, how much of their
-  total came from each exercise type, not just the grand total.
-- **Time spent**: `dbms_scores.total_seconds` accumulates the wall-clock
-  time between a puzzle/set/round starting and its completion, added once
-  per completion via `recordTimeSpent(playerName, secondsDelta)` (called
-  from each `*-ui.js`'s `checkCompletion`, alongside - not instead of -
-  `recordFind`). This is approximate by nature: it's measuring elapsed
-  wall-clock time, not focused attention, so a backgrounded or idle tab
-  between starting and finishing counts too. `MAX_SECONDS_PER_COMPLETION`
-  (1 hour) caps what a single completion can add, so a tab left open
-  overnight doesn't inflate the total unboundedly. The scoreboard formats
-  it as `Xh Ym` / `Xm Ys` / `Xs` via `formatDuration` in `js/scoreboard.js`.
-  Like the per-mode breakdown, this only accumulates from the moment the
-  feature shipped forward - there's no way to reconstruct time spent on
-  puzzles completed before this column existed.
+- **Append-only progress log**: the scoreboard is built from `dbms_progress`,
+  not an updatable running total. Each `*-ui.js` accumulates a round's tier
+  counts and marks locally as the player plays, then calls
+  `recordRound(playerName, mode, tally, secondsSpent)` exactly once at
+  completion, inserting one row that pairs that round's marks with how
+  long it took - never updating a row in place. The `dbms_leaderboard`
+  view sums these into per-player totals (and a per-mode marks breakdown,
+  via `filter (where mode = ...)`) for the scoreboard to read. There's no
+  login, so the public anon key can insert a row for any player - see
+  "Flagged for review" below for how that's made visible rather than
+  prevented.
+- **Time spent**: each `dbms_progress` row carries the `seconds_spent` for
+  that specific round, capped per completion by
+  `MAX_SECONDS_PER_COMPLETION` (1 hour) so a tab left open overnight
+  doesn't inflate it unboundedly. `dbms_leaderboard.total_seconds` sums
+  these per player; the scoreboard formats it as `Xh Ym` / `Xm Ys` / `Xs`
+  via `formatDuration` in `js/scoreboard.js`.
+- **Flagged for review**: pairing marks with time on the same row makes a
+  useful tell possible - real play always takes measurable time, so a row
+  with `marks_earned > 0` and `seconds_spent = 0` was very likely written
+  directly (e.g. straight at the anon key) rather than played.
+  `fetchSuspiciousActivity` surfaces these on the scoreboard for a teacher
+  to review manually; it's a signal, not proof, and nothing is
+  auto-removed.
+- **Starting-point baseline**: switching from the old `dbms_scores`
+  running total to `dbms_progress` would otherwise reset every rank to
+  zero, so `supabase/append-only-progress-2026-08.sql` seeds one
+  `is_baseline = true` row per player from their pre-migration totals (see
+  "Setting up Supabase" above). A baseline row has `mode = null`, so it
+  counts toward a player's total marks/tiers/time but not toward any one
+  mode's column - the same "untracked legacy marks" treatment
+  `dbms_scores` itself used for marks earned before per-mode tracking
+  existed.
 
 ### True/False mode
 

@@ -1,6 +1,6 @@
 import { drawTrueFalseSet, incrementPuzzlesCompleted } from './puzzle-engine.js';
 import { TIER_TOKENS, marksForFind } from './gems.js';
-import { recordFind, recordTimeSpent } from './supabase-client.js';
+import { recordRound, TIER_KEY } from './supabase-client.js';
 
 // Every scenario is authored as "[situation]. [What/Which ... is this?]" -
 // that trailing question is exactly what Word Search/Spelling need (the
@@ -38,6 +38,7 @@ export function renderTrueFalse(container, { questionsData, playerName, onExhaus
   const cardsEl = container.querySelector('#truefalse-cards');
   const answered = new Map();
   const startedAt = Date.now();
+  const tally = { bronze: 0, silver: 0, gold: 0, marks: 0 };
 
   claims.forEach((claim, index) => {
     const token = TIER_TOKENS[claim.difficulty];
@@ -70,8 +71,9 @@ export function renderTrueFalse(container, { questionsData, playerName, onExhaus
         feedback.textContent = `Correct! This claim is actually ${claim.isTrue ? 'true' : 'false'}.`;
         const marks = marksForFind(claim.difficulty, 'truefalse');
         onMarksEarned(marks); // immediate, local, independent of Supabase
+        tally[TIER_KEY[claim.difficulty]] += 1;
+        tally.marks += marks;
         checkCompletion(); // don't gate user-facing completion on a network round-trip
-        recordFind(playerName, claim.difficulty, marks, 'truefalse');
       } else {
         answered.set(index, 'wrong');
         feedback.textContent = `Not quite - this claim is actually ${claim.isTrue ? 'true' : 'false'}.`;
@@ -98,7 +100,7 @@ export function renderTrueFalse(container, { questionsData, playerName, onExhaus
       (sum, claim, i) => sum + (answered.get(i) === 'self' ? marksForFind(claim.difficulty, 'truefalse') : 0),
       0
     );
-    recordTimeSpent(playerName, Math.round((Date.now() - startedAt) / 1000));
+    recordRound(playerName, 'truefalse', tally, Math.round((Date.now() - startedAt) / 1000));
     const banner = container.querySelector('#completion-banner');
     banner.innerHTML = `
       <strong>Set complete! +${marksEarned} marks.</strong>
