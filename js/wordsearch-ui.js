@@ -1,6 +1,6 @@
 import { generatePuzzle, incrementPuzzlesCompleted } from './puzzle-engine.js';
 import { TIER_TOKENS, celebrateFind, marksForFind } from './gems.js';
-import { recordFind, recordTimeSpent, flagTerm } from './supabase-client.js';
+import { recordRound, TIER_KEY, flagTerm } from './supabase-client.js';
 
 function sameCells(a, b) {
   if (a.length !== b.length) return false;
@@ -48,6 +48,7 @@ export function renderWordSearch(container, { questionsData, level, playerName, 
   const { gridSize, grid, placements } = puzzle;
   const solved = new Map(); // word -> 'self' | 'shown'
   const startedAt = Date.now();
+  const tally = { bronze: 0, silver: 0, gold: 0, marks: 0 };
 
   container.innerHTML = `
     <div class="panel">
@@ -149,8 +150,9 @@ export function renderWordSearch(container, { questionsData, level, playerName, 
     renderHints();
     const marks = marksForFind(placement.difficulty, 'wordsearch');
     onMarksEarned(marks); // immediate, local, independent of Supabase
+    tally[TIER_KEY[placement.difficulty]] += 1;
+    tally.marks += marks;
     checkCompletion(); // don't gate user-facing completion on a network round-trip
-    recordFind(playerName, placement.difficulty, marks, 'wordsearch');
   }
 
   function checkCompletion() {
@@ -159,7 +161,7 @@ export function renderWordSearch(container, { questionsData, level, playerName, 
     const marksEarned = placements
       .filter((p) => solved.get(p.word) === 'self')
       .reduce((sum, p) => sum + marksForFind(p.difficulty, 'wordsearch'), 0);
-    recordTimeSpent(playerName, Math.round((Date.now() - startedAt) / 1000));
+    recordRound(playerName, 'wordsearch', tally, Math.round((Date.now() - startedAt) / 1000));
     const banner = container.querySelector('#completion-banner');
     banner.innerHTML = `
       <strong>Puzzle complete! +${marksEarned} marks.</strong>

@@ -1,5 +1,5 @@
 import { TIER_TOKENS } from './gems.js';
-import { fetchTopScores, fetchFlaggedTerms } from './supabase-client.js';
+import { fetchLeaderboard, fetchFlaggedTerms, fetchSuspiciousActivity } from './supabase-client.js';
 
 const DEFAULT_VISIBLE = 10;
 
@@ -21,7 +21,11 @@ function formatDuration(totalSeconds) {
 export async function renderScoreboard(container) {
   container.innerHTML = `<div class="panel"><p>Loading scoreboard...</p></div>`;
 
-  const [scores, flagged] = await Promise.all([fetchTopScores(), fetchFlaggedTerms()]);
+  const [scores, flagged, suspicious] = await Promise.all([
+    fetchLeaderboard(),
+    fetchFlaggedTerms(),
+    fetchSuspiciousActivity(),
+  ]);
 
   let visibleCount = DEFAULT_VISIBLE;
 
@@ -97,6 +101,18 @@ export async function renderScoreboard(container) {
     )
     .join('');
 
+  const suspiciousRows = suspicious
+    .map(
+      (s) => `
+      <tr>
+        <td>${s.player_name}</td>
+        <td>${s.mode}</td>
+        <td>${s.marks_earned}</td>
+        <td>${new Date(s.completed_at).toLocaleString()}</td>
+      </tr>`
+    )
+    .join('');
+
   container.innerHTML = `
     <div class="panel" id="scoreboard-panel">
       <h2>Class Scoreboard</h2>
@@ -108,6 +124,14 @@ export async function renderScoreboard(container) {
       <table class="scoreboard">
         <thead><tr><th>Word</th><th>Difficulty</th><th>Mode</th><th>Flagged by</th><th>Date</th></tr></thead>
         <tbody>${flaggedRows || '<tr><td colspan="5">No flags yet.</td></tr>'}</tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h3>Flagged for review</h3>
+      <p style="color: var(--muted); font-size: 0.85rem;">Rounds that earned marks but recorded zero time played - real play always takes measurable time, so this is worth a look, not proof of anything on its own.</p>
+      <table class="scoreboard">
+        <thead><tr><th>Player</th><th>Mode</th><th>Marks</th><th>When</th></tr></thead>
+        <tbody>${suspiciousRows || '<tr><td colspan="4">Nothing flagged.</td></tr>'}</tbody>
       </table>
     </div>
   `;

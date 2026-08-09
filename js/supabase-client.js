@@ -15,7 +15,7 @@
 // `{ error }` check on the result: a missing table, a CORS failure, a
 // paused/misconfigured project, or a bad URL can make the underlying
 // fetch REJECT rather than resolve with an error field. An unhandled
-// rejection here previously meant recordFind() could abort silently -
+// rejection here previously meant recordRound() could abort silently -
 // which, when a caller awaited it before doing anything else, meant
 // local UI updates that had nothing to do with Supabase never ran
 // either. See main.js's onMarksEarned callback: local marks are now
@@ -23,13 +23,9 @@
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
-const TIER_COLUMN = { easy: 'bronze_count', medium: 'silver_count', difficult: 'gold_count' };
-const MODE_COLUMN = {
-  wordsearch: 'wordsearch_marks',
-  spelling: 'spelling_marks',
-  truefalse: 'truefalse_marks',
-  grouping: 'grouping_marks',
-};
+// Maps a find's difficulty tier to the tally key each *-ui.js accumulates
+// under during a round, before handing the whole tally to recordRound().
+export const TIER_KEY = { easy: 'bronze', medium: 'silver', difficult: 'gold' };
 
 // Caps how much elapsed wall-clock time a single puzzle/set/round
 // completion can add to a player's total - without it, leaving a tab open
@@ -53,105 +49,89 @@ function getClient() {
   return clientPromise;
 }
 
-export async function recordFind(playerName, difficulty, marksDelta, mode) {
+// Logs one completed round (puzzle/set) as a single append-only row,
+// pairing everything earned in that round - tier counts and marks - with
+// the wall-clock seconds it took, in dbms_progress. A plain insert, not a
+// read-modify-write upsert: it can't race with itself the way updating a
+// running total could if a player had two tabs open, and it means the
+// database keeps a real history instead of only ever remembering "the
+// current number" - see the "Append-only progress log" note in
+// supabase/schema.sql for why that matters (a row with marks but no
+// plausible time behind it is a visible tell, not just a bigger number).
+//
+// `tally` is { bronze, silver, gold, marks } accumulated locally across
+// every find in the round (see each *-ui.js's onGenuineFind/
+// checkCompletion) - only the round's own totals are sent, once, at
+// completion.
+export async function recordRound(playerName, mode, tally, secondsSpent) {
   try {
     const supabase = await getClient();
     if (!supabase) return { localOnly: true };
 
-    const { data: existing, error: selectError } = await supabase
-      .from('dbms_scores')
-      .select('*')
-      .eq('player_name', playerName)
-      .maybeSingle();
-    if (selectError) console.error('recordFind select failed:', selectError.message);
-
-    const row = existing || {
+    const cappedSeconds = Math.max(0, Math.min(secondsSpent, MAX_SECONDS_PER_COMPLETION));
+    const { error } = await supabase.from('dbms_progress').insert({
       player_name: playerName,
-      bronze_count: 0,
-      silver_count: 0,
-      gold_count: 0,
-      total_marks: 0,
-      wordsearch_marks: 0,
-      spelling_marks: 0,
-      truefalse_marks: 0,
-      grouping_marks: 0,
-      total_seconds: 0,
-    };
-
-    const column = TIER_COLUMN[difficulty];
-    row[column] = (row[column] || 0) + 1;
-    row.total_marks = (row.total_marks || 0) + marksDelta;
-
-    const modeColumn = MODE_COLUMN[mode];
-    row[modeColumn] = (row[modeColumn] || 0) + marksDelta;
-
-    const { error } = await supabase.from('dbms_scores').upsert(row, { onConflict: 'player_name' });
-    if (error) console.error('recordFind upsert failed:', error.message);
+      mode,
+      bronze_found: tally.bronze || 0,
+      silver_found: tally.silver || 0,
+      gold_found: tally.gold || 0,
+      marks_earned: tally.marks || 0,
+      seconds_spent: cappedSeconds,
+    });
+    if (error) console.error('recordRound insert failed:', error.message);
     return { localOnly: false };
   } catch (err) {
-    console.warn('recordFind failed unexpectedly, continuing in local-only mode:', err);
+    console.warn('recordRound failed unexpectedly, continuing in local-only mode:', err);
     return { localOnly: true };
   }
 }
 
-// Called once per completed puzzle/set/round (not per find) with the
-// wall-clock seconds between that round's render and its completion - see
-// each *-ui.js's `startedAt`/checkCompletion for where this is measured.
-export async function recordTimeSpent(playerName, secondsDelta) {
-  try {
-    const supabase = await getClient();
-    if (!supabase) return { localOnly: true };
-
-    const { data: existing, error: selectError } = await supabase
-      .from('dbms_scores')
-      .select('*')
-      .eq('player_name', playerName)
-      .maybeSingle();
-    if (selectError) console.error('recordTimeSpent select failed:', selectError.message);
-
-    const row = existing || {
-      player_name: playerName,
-      bronze_count: 0,
-      silver_count: 0,
-      gold_count: 0,
-      total_marks: 0,
-      wordsearch_marks: 0,
-      spelling_marks: 0,
-      truefalse_marks: 0,
-      grouping_marks: 0,
-      total_seconds: 0,
-    };
-
-    const cappedDelta = Math.max(0, Math.min(secondsDelta, MAX_SECONDS_PER_COMPLETION));
-    row.total_seconds = (row.total_seconds || 0) + cappedDelta;
-
-    const { error } = await supabase.from('dbms_scores').upsert(row, { onConflict: 'player_name' });
-    if (error) console.error('recordTimeSpent upsert failed:', error.message);
-    return { localOnly: false };
-  } catch (err) {
-    console.warn('recordTimeSpent failed unexpectedly, continuing in local-only mode:', err);
-    return { localOnly: true };
-  }
-}
-
-export async function fetchTopScores(limit = 50) {
+export async function fetchLeaderboard(limit = 50) {
   try {
     const supabase = await getClient();
     if (!supabase) return [];
     const { data, error } = await supabase
-      .from('dbms_scores')
+      .from('dbms_leaderboard')
       .select(
         'player_name, bronze_count, silver_count, gold_count, total_marks, wordsearch_marks, spelling_marks, truefalse_marks, grouping_marks, total_seconds'
       )
       .order('total_marks', { ascending: false })
       .limit(limit);
     if (error) {
-      console.error('fetchTopScores failed:', error.message);
+      console.error('fetchLeaderboard failed:', error.message);
       return [];
     }
     return data;
   } catch (err) {
-    console.warn('fetchTopScores failed unexpectedly:', err);
+    console.warn('fetchLeaderboard failed unexpectedly:', err);
+    return [];
+  }
+}
+
+// Rounds that earned marks but recorded zero seconds of play - real play
+// always takes measurable time, so this is a near-zero-false-positive tell
+// that a row was written directly (e.g. via the public anon key) rather
+// than played. Not proof of anything on its own - just worth a look. See
+// the Scoreboard's "Flagged for review" panel.
+export async function fetchSuspiciousActivity(limit = 20) {
+  try {
+    const supabase = await getClient();
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('dbms_progress')
+      .select('player_name, mode, marks_earned, completed_at')
+      .eq('is_baseline', false)
+      .eq('seconds_spent', 0)
+      .gt('marks_earned', 0)
+      .order('completed_at', { ascending: false })
+      .limit(limit);
+    if (error) {
+      console.error('fetchSuspiciousActivity failed:', error.message);
+      return [];
+    }
+    return data;
+  } catch (err) {
+    console.warn('fetchSuspiciousActivity failed unexpectedly:', err);
     return [];
   }
 }
